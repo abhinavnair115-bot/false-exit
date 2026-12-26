@@ -1,0 +1,12 @@
+{
+  "appId": "com.falseexit.game",
+  "appName": "False Exit",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#2b1d18",
+    "allowMixedContent": false
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

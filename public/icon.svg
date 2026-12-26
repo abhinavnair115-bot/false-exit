@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <rect width="256" height="256" rx="48" fill="#f4a451"/>
+  <rect x="0" y="196" width="256" height="60" fill="#2b1d18"/>
+  <!-- Door -->
+  <path d="M138 92 h56 a8 8 0 0 1 8 8 v96 h-72 v-96 a8 8 0 0 1 8 -8 z" fill="#2b1d18"/>
+  <path d="M148 104 h36 v92 h-36 z" fill="#ffe8c2"/>
+  <circle cx="174" cy="152" r="5" fill="#2b1d18"/>
+  <!-- Little trap spike -->
+  <polygon points="102,196 116,162 130,196" fill="#2b1d18"/>
+  <!-- Player silhouette -->
+  <rect x="44" y="138" width="42" height="58" rx="10" fill="#2b1d18"/>
+  <circle cx="58" cy="158" r="5" fill="#fff4df"/>
+  <circle cx="74" cy="158" r="5" fill="#fff4df"/>
+  <circle cx="60" cy="158" r="2.2" fill="#2b1d18"/>
+  <circle cx="76" cy="158" r="2.2" fill="#2b1d18"/>
+</svg>

@@ -1,0 +1,17 @@
+{
+  "name": "False Exit",
+  "short_name": "False Exit",
+  "description": "7-level Level Devil–style troll precision platformer.",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#2b1d18",
+  "theme_color": "#f4a451",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">False Exit</string>
+    <string name="title_activity_main">False Exit</string>
+    <string name="package_name">com.falseexit.game</string>
+    <string name="custom_url_scheme">com.falseexit.game</string>
+</resources>

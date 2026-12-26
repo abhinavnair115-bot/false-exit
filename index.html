@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#2b1d18" />
+    <meta
+      name="description"
+      content="False Exit — a 7-level troll precision platformer where the floor, doors, spikes, controls, and even the UI lie to you."
+    />
+    <title>False Exit — 7-Level Troll Platformer</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23f4a451'/%3E%3Crect y='48' width='64' height='16' fill='%232b1d18'/%3E%3Crect x='34' y='22' width='18' height='26' rx='3' fill='%232b1d18'/%3E%3Crect x='37' y='25' width='12' height='23' rx='2' fill='%23ffe2ad'/%3E%3Crect x='11' y='34' width='11' height='14' rx='3' fill='%232b1d18'/%3E%3C/svg%3E" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+  </head>
+  <body>
+    <main id="app" class="app-shell">
+      <div id="stage-wrap" class="stage-wrap">
+        <canvas id="game-canvas" width="960" height="540" aria-label="False Exit game canvas"></canvas>
+
+        <!-- Title Overlay -->
+        <section id="title-overlay" class="overlay overlay-visible" aria-label="Main Menu">
+          <div class="title-card">
+            <h1 class="game-title">FALSE EXIT</h1>
+            <p class="game-subtitle">7 levels. Zero honesty. Instant respawns.</p>
+            <div class="menu-actions">
+              <button id="btn-play" class="btn btn-primary" type="button">PLAY</button>
+              <button id="btn-levels" class="btn btn-secondary" type="button">LEVELS</button>
+            </div>
+            <p class="controls-hint">
+              Move: <kbd>A</kbd><kbd>D</kbd> or <kbd>←</kbd><kbd>→</kbd> &nbsp;·&nbsp;
+              Jump: <kbd>W</kbd>/<kbd>↑</kbd>/<kbd>Space</kbd> &nbsp;·&nbsp;
+              Retry: <kbd>R</kbd>
+            </p>
+          </div>
+        </section>
+
+        <!-- Level Select Overlay -->
+        <section id="levels-overlay" class="overlay" aria-label="Level Select">
+          <div class="panel-card">
+            <div class="panel-header">
+              <h2>SELECT LEVEL</h2>
+              <button id="btn-levels-close" class="btn-icon" type="button" aria-label="Back">✕</button>
+            </div>
+            <div id="level-grid" class="level-grid"></div>
+          </div>
+        </section>
+
+        <!-- Pause Overlay -->
+        <section id="pause-overlay" class="overlay" aria-label="Paused">
+          <div class="panel-card panel-narrow">
+            <h2>PAUSED</h2>
+            <p id="pause-level-label" class="pause-meta">Level 1 — First Steps</p>
+            <div class="menu-actions vertical">
+              <button id="btn-resume" class="btn btn-primary" type="button">RESUME</button>
+              <button id="btn-restart" class="btn btn-secondary" type="button">RESTART LEVEL</button>
+              <button id="btn-pause-levels" class="btn btn-secondary" type="button">LEVEL SELECT</button>
+              <button id="btn-mute" class="btn btn-ghost" type="button">SOUND: ON</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Victory Overlay -->
+        <section id="victory-overlay" class="overlay" aria-label="Game Complete">
+          <div class="panel-card">
+            <h2 class="victory-title">FOR REAL THIS TIME.</h2>
+            <p class="game-subtitle">You survived all 7 lies.</p>
+            <div class="stats-row">
+              <div class="stat-box">
+                <span class="stat-label">TOTAL DEATHS</span>
+                <strong id="stat-deaths" class="stat-value">0</strong>
+              </div>
+              <div class="stat-box">
+                <span class="stat-label">TIME</span>
+                <strong id="stat-time" class="stat-value">00:00</strong>
+              </div>
+              <div class="stat-box">
+                <span class="stat-label">LEVELS</span>
+                <strong class="stat-value">7 / 7</strong>
+              </div>
+            </div>
+            <div id="per-level-stats" class="per-level-stats"></div>
+            <div class="menu-actions">
+              <button id="btn-play-again" class="btn btn-primary" type="button">PLAY AGAIN</button>
+              <button id="btn-victory-levels" class="btn btn-secondary" type="button">LEVELS</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Minimal Top Utility Buttons (outside canvas so level-6 fake pause is unmistakably inside canvas) -->
+        <div id="hud-utility" class="hud-utility hidden">
+          <button id="btn-hud-restart" class="hud-chip" type="button" title="Restart (R)" aria-label="Restart level">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+              <path d="M3 3v5h5" />
+            </svg>
+          </button>
+          <button id="btn-hud-sound" class="hud-chip" type="button" title="Toggle sound" aria-label="Toggle sound">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M11 5L6 9H3v6h3l5 4V5z" />
+              <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+              <path d="M19 5a9.5 9.5 0 0 1 0 14" />
+            </svg>
+          </button>
+          <button id="btn-hud-pause" class="hud-chip" type="button" title="Pause (P)" aria-label="Pause game">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+              <rect x="6" y="4" width="4.5" height="16" rx="1.2" />
+              <rect x="13.5" y="4" width="4.5" height="16" rx="1.2" />
+            </svg>
+          </button>
+        </div>
+
+        <!-- Mobile / Touch Controls -->
+        <div id="touch-controls" class="touch-controls hidden" aria-label="Touch controls">
+          <div class="touch-group touch-left">
+            <button id="touch-btn-left" class="touch-btn" type="button" aria-label="Move Left">
+              <span id="touch-arrow-left">◀</span>
+            </button>
+            <button id="touch-btn-right" class="touch-btn" type="button" aria-label="Move Right">
+              <span id="touch-arrow-right">▶</span>
+            </button>
+          </div>
+          <div class="touch-group touch-right">
+            <button id="touch-btn-jump" class="touch-btn touch-jump" type="button" aria-label="Jump">
+              ▲
+            </button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
