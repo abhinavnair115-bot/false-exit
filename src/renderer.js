@@ -88,6 +88,10 @@ export class GameRenderer {
         this.drawFakeGap(ctx, s.gapRef, pal);
         continue;
       }
+      if (s.kind === 'crumble-tile') {
+        this.drawCrumbleTile(ctx, s.tileRef, pal);
+        continue;
+      }
       if (s.kind === 'ferry') {
         this.drawFerry(ctx, s, pal, st.eye);
         continue;
@@ -112,6 +116,60 @@ export class GameRenderer {
         ctx.fillStyle = pal.fgHighlight;
         ctx.fillRect(s.x, s.y + s.h - 5, s.w, 5);
       }
+    }
+
+    // Decoy gap dashed markings (Levels 8 & 15 — look identical to fake gaps, but ARE REAL PITS!)
+    if (lvl.decoyGapLines) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 244, 223, 0.22)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 8]);
+      for (const dg of lvl.decoyGapLines) {
+        ctx.beginPath();
+        ctx.moveTo(dg.x + 2, dg.y + 2);
+        ctx.lineTo(dg.x + dg.w - 2, dg.y + 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Collapsed crumbling tiles dropping into dust
+    for (const ct of st.crumblingTiles) {
+      if (ct.collapsed && ct.collapseAnim < 1) {
+        const drop = ct.collapseAnim * 85;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - ct.collapseAnim);
+        ctx.fillStyle = pal.fg;
+        ctx.fillRect(ct.x, ct.y + drop, ct.w, ct.h * 0.7);
+        ctx.restore();
+      }
+    }
+
+    // Mirror vertical seam (Levels 10 & 15 — crossing swaps Left & Right!)
+    if (lvl.mirrorLineX) {
+      const mx = lvl.mirrorLineX;
+      ctx.save();
+      const grad = ctx.createLinearGradient(mx - 16, 0, mx + 16, 0);
+      grad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+      grad.addColorStop(0.5, st.mirrorFlash > 0 ? 'rgba(255, 255, 255, 0.65)' : 'rgba(255, 255, 255, 0.22)');
+      grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(mx - 16, 0, 32, WORLD_H);
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.62)';
+      ctx.setLineDash([10, 8]);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(mx, 0);
+      ctx.lineTo(mx, 420);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.font = '800 13px "Space Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.fillText('⇄', mx, 198);
+      ctx.restore();
     }
 
     // Level 2 air-scrolling floor tread seams (quietly move backward while airborne!)
@@ -182,13 +240,18 @@ export class GameRenderer {
       this.drawSwapCoin(ctx, c, game.time, pal);
     }
 
+    // 8b. Tiny Hidden Gem (6 total across Levels 1–6 trigger "THE SNAP"!)
+    if (st.hiddenGem && !st.hiddenGem.collected) {
+      this.drawHiddenGem(ctx, st.hiddenGem, game.time);
+    }
+
     // 9. Doors
     for (const d of st.doors) {
       if (d.hidden) continue;
       this.drawDoor(ctx, d, pal, game.time);
     }
 
-    // 10. Level 7 True Victory Portal (after banner collapse!)
+    // 10. Level 7 / 14 True Victory Portal (after banner collapse!)
     if (st.banner?.portal) {
       this.drawVictoryPortal(ctx, st.banner.portal, game.time);
     }
@@ -232,22 +295,41 @@ export class GameRenderer {
       this.drawWatchfulEye(ctx, st.eye, game.time);
     }
 
-    // 15. Corner Level Number (becomes a solid bridge platform on Level 7!)
+    // 15. Corner Level Number (becomes a solid bridge platform on Level 7; tap 6x for The Snap!)
     this.drawCornerBadge(ctx, game, pal);
 
     // 16. Death counter chip (top-left beside level badge)
     ctx.save();
     ctx.font = '700 14px "Space Mono", monospace';
-    ctx.fillStyle = 'rgba(255, 244, 223, 0.9)';
-    const deathsX = lvl.levelBadgePlatform ? 172 : 136;
+    const deathsX = lvl.levelBadgePlatform ? 172 : 140;
     ctx.fillStyle = 'rgba(36, 24, 21, 0.62)';
-    this.roundRect(ctx, deathsX, 24, 82, 30, 8);
+    this.roundRect(ctx, deathsX, 24, 78, 30, 8);
     ctx.fill();
     ctx.fillStyle = pal.accent;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`× ${game.totalDeaths}`, deathsX + 41, 39.5);
+    ctx.fillText(`× ${game.totalDeaths}`, deathsX + 39, 39.5);
     ctx.restore();
+
+    // 16b. Tiny subtle 6-gem Easter Egg HUD strip (appears once you find >=1 gem or in Level 16!)
+    if (game.gemsFound.size > 0 || lvl.id === 16) {
+      const colors = ['#ff5a5f', '#ffab40', '#4cd98e', '#4da6ff', '#ffe066', '#f597da'];
+      const gx = deathsX + 88;
+      ctx.save();
+      ctx.fillStyle = 'rgba(36, 24, 21, 0.54)';
+      this.roundRect(ctx, gx, 24, 96, 30, 8);
+      ctx.fill();
+      for (let i = 0; i < 6; i++) {
+        const found = game.gemsFound.has(`gem-${i + 1}`);
+        ctx.save();
+        ctx.translate(gx + 13 + i * 14, 39);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = found ? colors[i] : 'rgba(255, 244, 223, 0.16)';
+        ctx.fillRect(-3.8, -3.8, 7.6, 7.6);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
 
     // Controls swapped tiny status badge
     if (st.controlsSwapped) {
@@ -266,9 +348,10 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // 17. Fake "LEVEL COMPLETE" Banner & falling letter hazards (Level 7)
+    // 17. Fake "LEVEL COMPLETE" Banner & falling letter hazards (Levels 7 & 14)
     if (st.banner && st.banner.phase !== 'hidden') {
-      this.drawFakeBanner(ctx, st.banner, pal, game.time);
+      const floorY = typeof lvl.fakeCompleteBanner === 'object' ? lvl.fakeCompleteBanner.floorY : 388;
+      this.drawFakeBanner(ctx, st.banner, pal, game.time, floorY);
     }
 
     // 18. Particles, confetti, floating pop text
@@ -307,6 +390,12 @@ export class GameRenderer {
       ctx.fillRect(0, 0, WORLD_W, WORLD_H);
     }
 
+    // 20. Blinding white "THE SNAP" flash!
+    if (game.snapFlash > 0) {
+      ctx.fillStyle = `rgba(255, 252, 240, ${Math.min(1, game.snapFlash)})`;
+      ctx.fillRect(-16, -16, WORLD_W + 32, WORLD_H + 32);
+    }
+
     ctx.restore();
   }
 
@@ -330,6 +419,49 @@ export class GameRenderer {
       ctx.fillRect(g.x, g.y, g.w, 6);
       ctx.restore();
     }
+  }
+
+  drawCrumbleTile(ctx, ct, pal) {
+    ctx.save();
+    const ox = ct.shakeX || 0;
+    ctx.fillStyle = ct.timer > 0.65 ? '#9e3326' : pal.fg;
+    this.roundRect(ctx, ct.x + ox, ct.y, ct.w, ct.h, 4);
+    ctx.fill();
+    ctx.fillStyle = ct.timer > 0.3 ? '#ff9f43' : pal.fgHighlight;
+    ctx.fillRect(ct.x + ox + 2, ct.y + 2, ct.w - 4, 4);
+    if (ct.timer > 0.15) {
+      // Hairline glowing cracks intensifying as tile nears breaking
+      ctx.strokeStyle = `rgba(255, 224, 130, ${Math.min(1, ct.timer * 1.1)})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(ct.x + ox + ct.w * 0.25, ct.y + 2);
+      ctx.lineTo(ct.x + ox + ct.w * 0.5, ct.y + ct.h * 0.55);
+      ctx.lineTo(ct.x + ox + ct.w * 0.78, ct.y + ct.h - 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  drawHiddenGem(ctx, gem, time) {
+    const bob = Math.sin(time * 4.5) * 4;
+    const pulse = 1 + Math.sin(time * 6) * 0.12;
+    ctx.save();
+    ctx.translate(gem.x, gem.y + bob);
+    ctx.scale(pulse, pulse);
+    // Soft radiant glow
+    ctx.fillStyle = gem.color;
+    ctx.globalAlpha = 0.26;
+    ctx.beginPath();
+    ctx.arc(0, 0, 14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    // Crisp faceted diamond
+    ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = gem.color;
+    ctx.fillRect(-6.5, -6.5, 13, 13);
+    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    ctx.fillRect(-4.5, -4.5, 4.5, 4.5);
+    ctx.restore();
   }
 
   drawFerry(ctx, s, pal, eye) {
@@ -454,8 +586,8 @@ export class GameRenderer {
       ctx.translate(-d.x, -(d.y + d.h));
     }
 
-    // Little running legs for the Runaway Door!
-    if (d.mode === 'runaway' && Math.abs(d.vx) > 20) {
+    // Little running legs for Runaway Door or Mimic Lunge Door!
+    if ((d.mode === 'runaway' || d.mode === 'mimic-lunge') && Math.abs(d.vx) > 20) {
       const s = Math.sin(d.legsPhase) * 7;
       ctx.strokeStyle = pal.fg;
       ctx.lineWidth = 4;
@@ -474,9 +606,23 @@ export class GameRenderer {
     ctx.fill();
 
     // Inner glow panel
-    ctx.fillStyle = d.mode === 'fake-complete' ? '#ffe082' : pal.doorInner;
+    const mimicAngry = d.mode === 'mimic-lunge' && (d.mimicState === 'telegraph' || d.mimicState === 'lunge');
+    ctx.fillStyle =
+      d.mode === 'fake-complete' || d.mimicState === 'exhausted'
+        ? '#ffe082'
+        : mimicAngry
+        ? '#d94848'
+        : pal.doorInner;
     this.roundRect(ctx, d.x + 6, d.y + 6, d.w - 12, d.h - 10, 5);
     ctx.fill();
+
+    // Mimic front spikes during lunge!
+    if (mimicAngry) {
+      this.drawSpikeRow(ctx, d.x - 14, d.y + 8, 14, 44, 'left', '#ff6b6b', 3);
+      ctx.fillStyle = '#fff4dc';
+      ctx.fillRect(d.x + 10, d.y + 18, 6, 5);
+      ctx.fillRect(d.x + 22, d.y + 18, 6, 5);
+    }
 
     // Subtle sparkle on spotless fake door in Level 2 to lure players
     if (d.mode === 'trap') {
@@ -686,17 +832,23 @@ export class GameRenderer {
 
     ctx.save();
     ctx.fillStyle = 'rgba(36, 24, 21, 0.72)';
-    this.roundRect(ctx, 24, 24, 102, 30, 8);
+    this.roundRect(ctx, 24, 24, 108, 30, 8);
     ctx.fill();
+    if (game.badgeTapCount > 0 || game.level.id === 16) {
+      ctx.strokeStyle = game.badgeTapCount > 0 ? '#ffe082' : 'rgba(255, 224, 130, 0.45)';
+      ctx.lineWidth = game.badgeTapCount > 0 ? 2 : 1.5;
+      this.roundRect(ctx, 24, 24, 108, 30, 8);
+      ctx.stroke();
+    }
     ctx.fillStyle = pal.accent;
     ctx.font = '800 14px "Space Mono", monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, 75, 39.5);
+    ctx.fillText(text, 78, 39.5);
     ctx.restore();
   }
 
-  drawFakeBanner(ctx, b, pal, time) {
+  drawFakeBanner(ctx, b, pal, time, floorY = 388) {
     // Banner rail backing
     if (b.phase === 'celebrate' || b.phase === 'shake') {
       const sy = b.phase === 'shake' ? Math.sin(time * 90) * 4 : 0;
@@ -729,7 +881,7 @@ export class GameRenderer {
         const prog = 1 - Math.max(0, l.warnTimer / 0.30);
         ctx.fillStyle = `rgba(196, 40, 40, ${0.25 + prog * 0.45})`;
         ctx.beginPath();
-        ctx.ellipse(l.targetX, 388, 12 + prog * 8, 5, 0, 0, Math.PI * 2);
+        ctx.ellipse(l.targetX, floorY, 12 + prog * 8, 5, 0, 0, Math.PI * 2);
         ctx.fill();
 
         // Subtle falling letter hovering at top

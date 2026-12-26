@@ -24,7 +24,7 @@
         <section id="title-overlay" class="overlay overlay-visible" aria-label="Main Menu">
           <div class="title-card">
             <h1 class="game-title">FALSE EXIT</h1>
-            <p class="game-subtitle">7 levels. Zero honesty. Instant respawns.</p>
+            <p class="game-subtitle">15 levels. Zero honesty. Instant respawns.</p>
             <div class="menu-actions">
               <button id="btn-play" class="btn btn-primary" type="button">PLAY</button>
               <button id="btn-levels" class="btn btn-secondary" type="button">LEVELS</button>
@@ -39,10 +39,13 @@
 
         <!-- Level Select Overlay -->
         <section id="levels-overlay" class="overlay" aria-label="Level Select">
-          <div class="panel-card">
+          <div class="panel-card panel-wide">
             <div class="panel-header">
               <h2>SELECT LEVEL</h2>
-              <button id="btn-levels-close" class="btn-icon" type="button" aria-label="Back">✕</button>
+              <div class="panel-header-meta">
+                <span id="levels-gem-badge" class="gem-counter-pill">♦ 0 / 6</span>
+                <button id="btn-levels-close" class="btn-icon" type="button" aria-label="Back">✕</button>
+              </div>
             </div>
             <div id="level-grid" class="level-grid"></div>
           </div>
@@ -62,12 +65,25 @@
           </div>
         </section>
 
-        <!-- Victory Overlay -->
+        <!-- Fake "THE END" Screen (appears for 3 seconds after Level 15, then SNAPS into Level 16!) -->
+        <section id="fake-end-overlay" class="overlay overlay-solid" aria-label="The End">
+          <div class="fake-end-card">
+            <h2 class="fake-end-title">THE END</h2>
+            <p class="fake-end-sub">Thanks for playing False Exit.</p>
+            <div class="fake-end-stats">
+              <span>15 / 15 CLEARED</span>
+              <span>·</span>
+              <span id="fake-end-deaths">0 DEATHS</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Real Victory Overlay -->
         <section id="victory-overlay" class="overlay" aria-label="Game Complete">
-          <div class="panel-card">
+          <div class="panel-card panel-wide">
             <h2 class="victory-title">FOR REAL THIS TIME.</h2>
-            <p class="game-subtitle">You survived all 7 lies.</p>
-            <div class="stats-row">
+            <p class="game-subtitle">You survived every lie — even The Snap.</p>
+            <div class="stats-row stats-row-4">
               <div class="stat-box">
                 <span class="stat-label">TOTAL DEATHS</span>
                 <strong id="stat-deaths" class="stat-value">0</strong>
@@ -77,8 +93,12 @@
                 <strong id="stat-time" class="stat-value">00:00</strong>
               </div>
               <div class="stat-box">
+                <span class="stat-label">GEMS</span>
+                <strong id="stat-gems" class="stat-value">0 / 6</strong>
+              </div>
+              <div class="stat-box">
                 <span class="stat-label">LEVELS</span>
-                <strong class="stat-value">7 / 7</strong>
+                <strong id="stat-levels" class="stat-value">16 / 16</strong>
               </div>
             </div>
             <div id="per-level-stats" class="per-level-stats"></div>

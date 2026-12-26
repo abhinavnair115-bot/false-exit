@@ -12,6 +12,8 @@ const renderer = new GameRenderer(canvas);
 const titleOverlay = document.getElementById('title-overlay');
 const levelsOverlay = document.getElementById('levels-overlay');
 const pauseOverlay = document.getElementById('pause-overlay');
+const fakeEndOverlay = document.getElementById('fake-end-overlay');
+const fakeEndDeaths = document.getElementById('fake-end-deaths');
 const victoryOverlay = document.getElementById('victory-overlay');
 const hudUtility = document.getElementById('hud-utility');
 const touchControls = document.getElementById('touch-controls');
@@ -31,9 +33,12 @@ const btnHudSound = document.getElementById('btn-hud-sound');
 const btnHudPause = document.getElementById('btn-hud-pause');
 
 const levelGrid = document.getElementById('level-grid');
+const levelsGemBadge = document.getElementById('levels-gem-badge');
 const pauseLevelLabel = document.getElementById('pause-level-label');
 const statDeaths = document.getElementById('stat-deaths');
 const statTime = document.getElementById('stat-time');
+const statGems = document.getElementById('stat-gems');
+const statLevels = document.getElementById('stat-levels');
 const perLevelStats = document.getElementById('per-level-stats');
 
 const touchLeft = document.getElementById('touch-btn-left');
@@ -53,13 +58,23 @@ function formatTime(sec) {
 
 function renderLevelGrid(ui) {
   levelGrid.innerHTML = '';
+  levelsGemBadge.textContent = `♦ ${ui.gemsFound.length} / 6`;
+
   LEVEL_DEFS.forEach((def, idx) => {
+    // Hidden Bonus Level 16 ("THE SNAP") stays hidden until Level 15 is beaten!
+    if (def.secret && !ui.level16Unlocked) {
+      return;
+    }
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'level-tile' + (ui.cleared[idx] ? ' cleared' : '');
+    btn.className =
+      'level-tile' +
+      (ui.cleared[idx] ? ' cleared' : '') +
+      (def.secret ? ' secret-tile' : '');
     const deaths = ui.levelDeaths[idx] || 0;
+    const hasGem = def.hiddenGem ? ui.gemsFound.includes(def.hiddenGem.id) : false;
     btn.innerHTML = `
-      <span class="level-tile-num">LVL ${def.id}</span>
+      <span class="level-tile-num">${def.secret ? 'BONUS' : `LVL ${def.id}`}${hasGem ? ' ♦' : ''}</span>
       <span class="level-tile-name">${def.name}</span>
       <span class="level-tile-deaths">${ui.cleared[idx] ? '✓ cleared' : '•'} · ${deaths} ${deaths === 1 ? 'death' : 'deaths'}</span>
     `;
@@ -77,6 +92,7 @@ function syncUI(ui) {
   titleOverlay.classList.toggle('overlay-visible', ui.mode === 'title' && !showLevelSelect);
   levelsOverlay.classList.toggle('overlay-visible', showLevelSelect);
   pauseOverlay.classList.toggle('overlay-visible', ui.mode === 'paused' && !showLevelSelect);
+  fakeEndOverlay.classList.toggle('overlay-visible', ui.mode === 'fake-end' && !showLevelSelect);
   victoryOverlay.classList.toggle('overlay-visible', ui.mode === 'victory' && !showLevelSelect);
 
   const inActivePlay = ui.mode === 'playing';
@@ -87,12 +103,13 @@ function syncUI(ui) {
   btnHudPause.classList.toggle('is-hidden-for-trap', ui.hasPauseTrap);
 
   pauseLevelLabel.textContent = `Level ${ui.levelDef.id} — ${ui.levelDef.name}`;
+  fakeEndDeaths.textContent = `${ui.totalDeaths} ${ui.totalDeaths === 1 ? 'DEATH' : 'DEATHS'}`;
   btnMute.textContent = `SOUND: ${ui.muted ? 'OFF' : 'ON'}`;
   btnHudSound.innerHTML = ui.muted
     ? `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>`
     : `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a9.5 9.5 0 0 1 0 14"/></svg>`;
 
-  // Flip touch button arrows cheekily when coin swaps controls!
+  // Flip touch button arrows cheekily when coin/mirror swaps controls!
   touchLeft.classList.toggle('swapped', ui.controlsSwapped);
   touchRight.classList.toggle('swapped', ui.controlsSwapped);
   arrowLeft.textContent = ui.controlsSwapped ? '▶' : '◀';
@@ -105,6 +122,9 @@ function syncUI(ui) {
   if (ui.mode === 'victory') {
     statDeaths.textContent = String(ui.totalDeaths);
     statTime.textContent = formatTime(ui.runTime);
+    statGems.textContent = `${ui.gemsFound.length} / 6`;
+    const clearedCount = ui.cleared.filter(Boolean).length;
+    statLevels.textContent = `${clearedCount} / ${LEVEL_DEFS.length}`;
     perLevelStats.innerHTML = LEVEL_DEFS.map(
       (def, idx) => `<span class="mini-stat">L${def.id}: ${ui.levelDeaths[idx]}</span>`
     ).join('');

@@ -148,4 +148,50 @@ export class SoundEngine {
       this.tone(n, n * 1.01, i === notes.length - 1 ? 0.55 : 0.13, 'triangle', 0.15, i * 0.09);
     });
   }
+
+  snap() {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    // Crisp finger-snap click transient (bandpass noise burst)
+    const clickLen = Math.floor(this.ctx.sampleRate * 0.045);
+    const clickBuf = this.ctx.createBuffer(1, clickLen, this.ctx.sampleRate);
+    const clickData = clickBuf.getChannelData(0);
+    for (let i = 0; i < clickLen; i++) {
+      clickData[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / clickLen, 2.4);
+    }
+    const clickSrc = this.ctx.createBufferSource();
+    clickSrc.buffer = clickBuf;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2400, now);
+    bp.Q.setValueAtTime(2.6, now);
+    const clickGain = this.ctx.createGain();
+    clickGain.gain.setValueAtTime(0.42, now);
+    clickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
+    clickSrc.connect(bp);
+    bp.connect(clickGain);
+    clickGain.connect(this.ctx.destination);
+    clickSrc.start(now);
+
+    // Snappy body pop
+    this.tone(1150, 320, 0.055, 'triangle', 0.24, 0);
+    // Airy dust dissolve tail
+    this.noise(0.55, 0.11, 1400, 0.06);
+  }
+
+  gem() {
+    this.tone(880, 920, 0.09, 'sine', 0.13, 0);
+    this.tone(1174.66, 1200, 0.1, 'sine', 0.13, 0.07);
+    this.tone(1567.98, 1620, 0.22, 'triangle', 0.14, 0.14);
+  }
+
+  mirror() {
+    this.tone(740, 370, 0.14, 'sine', 0.13, 0);
+    this.tone(520, 1040, 0.16, 'triangle', 0.1, 0.05);
+  }
+
+  crumble() {
+    this.noise(0.11, 0.11, 1100);
+    this.tone(150, 72, 0.09, 'sawtooth', 0.06);
+  }
 }

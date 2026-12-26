@@ -29,10 +29,13 @@ export class FalseExitGame {
       jumpBufferTimer: 0
     };
 
-    // Persistent run stats
+    // Persistent run & unlock stats
     this.totalDeaths = 0;
     this.levelDeaths = LEVEL_DEFS.map(() => 0);
     this.cleared = LEVEL_DEFS.map(() => false);
+    this.gemsFound = new Set();
+    this.level16Unlocked = false;
+    this.loadProgress();
     this.runTime = 0;
     this.levelTime = 0;
     this.time = 0;
@@ -40,19 +43,58 @@ export class FalseExitGame {
     // Remember Level 1 betrayed gap across instant respawns so crack visual helps
     this.betrayedGapIds = new Set();
 
-    // Soft checkpoint for Level 7 falling banner retry
+    // Soft checkpoint for falling banner retry (L7 & L14)
     this.bannerCheckpoint = false;
+
+    // Snap & Fake-End state
+    this.snapFlash = 0;
+    this.fakeEndTimer = 0;
+    this.badgeTapCount = 0;
+    this.badgeTapTimer = 0;
 
     // FX
     this.particles = [];
     this.popTexts = [];
     this.confetti = [];
+    this.dustPuffs = [];
     this.shake = 0;
     this.transitionAlpha = 0;
     this.transitionDir = 0;
     this.pendingNextLevel = null;
 
     this.loadLevel(0, false);
+  }
+
+  loadProgress() {
+    try {
+      const raw = localStorage.getItem('false-exit-progress-v2');
+      if (!raw) return;
+      const data = JSON.parse(raw);
+      if (Array.isArray(data.cleared)) {
+        data.cleared.forEach((v, i) => {
+          if (i < this.cleared.length) this.cleared[i] = Boolean(v);
+        });
+      }
+      if (Array.isArray(data.gemsFound)) {
+        data.gemsFound.forEach((id) => this.gemsFound.add(id));
+      }
+      if (data.level16Unlocked) {
+        this.level16Unlocked = true;
+      }
+    } catch {}
+  }
+
+  saveProgress() {
+    try {
+      localStorage.setItem(
+        'false-exit-progress-v2',
+        JSON.stringify({
+          cleared: this.cleared,
+          gemsFound: Array.from(this.gemsFound),
+          level16Unlocked: this.level16Unlocked
+        })
+      );
+    } catch {}
   }
 
   startNewGame() {
@@ -104,6 +146,8 @@ export class FalseExitGame {
       totalDeaths: this.totalDeaths,
       levelDeaths: this.levelDeaths,
       cleared: this.cleared,
+      gemsFound: Array.from(this.gemsFound),
+      level16Unlocked: this.level16Unlocked,
       runTime: this.runTime,
       controlsSwapped: this.state?.controlsSwapped ?? false,
       muted: this.sound.muted,
@@ -113,12 +157,38 @@ export class FalseExitGame {
   }
 
   handleCanvasPointer(vx, vy) {
-    if (this.mode !== 'playing' || !this.state?.pauseTrap) return false;
-    const pt = this.state.pauseTrap;
-    if (vx >= pt.x - 6 && vx <= pt.x + pt.w + 6 && vy >= pt.y - 6 && vy <= pt.y + pt.h + 6) {
-      this.togglePause();
-      return true;
+    if (this.mode !== 'playing') return false;
+
+    // 1. Level 6 physical Pause button can still genuinely pause the game!
+    if (this.state?.pauseTrap) {
+      const pt = this.state.pauseTrap;
+      if (vx >= pt.x - 6 && vx <= pt.x + pt.w + 6 && vy >= pt.y - 6 && vy <= pt.y + pt.h + 6) {
+        this.togglePause();
+        return true;
+      }
     }
+
+    // 2. Tap the corner LEVEL X badge 6 times to trigger "THE SNAP" easter egg!
+    const bp = this.state?.badgePlatform;
+    const bx = bp ? bp.x : 24;
+    const by = bp ? bp.y : 24;
+    const bw = bp ? bp.w : 108;
+    const bh = bp ? bp.h : 30;
+    if (vx >= bx - 6 && vx <= bx + bw + 6 && vy >= by - 6 && vy <= by + bh + 6) {
+      this.badgeTapCount++;
+      this.badgeTapTimer = 2.6;
+      const rem = 6 - this.badgeTapCount;
+      if (rem > 0) {
+        this.sound.tick(0.9 + this.badgeTapCount * 0.16);
+        this.pop(bx + bw / 2, by + bh + 18, `${this.badgeTapCount}/6`, '#ffe082', 0.55);
+      } else {
+        this.badgeTapCount = 0;
+        this.badgeTapTimer = 0;
+        this.triggerSnap();
+      }
+      return false;
+    }
+
     return false;
   }
 
@@ -127,14 +197,19 @@ export class FalseExitGame {
     const def = LEVEL_DEFS[index];
     this.level = def;
     this.levelTime = 0;
+    this.badgeTapCount = 0;
+    this.badgeTapTimer = 0;
 
     if (!isRespawn) {
       this.bannerCheckpoint = false;
     }
 
+    const bannerCfg = typeof def.fakeCompleteBanner === 'object' ? def.fakeCompleteBanner : null;
     const spawn =
-      index === 6 && isRespawn && this.bannerCheckpoint
-        ? { x: 640, y: 356 }
+      isRespawn && this.bannerCheckpoint
+        ? bannerCfg
+          ? { x: 240, y: bannerCfg.floorY - PLAYER_H }
+          : { x: 640, y: 356 }
         : { ...def.spawn };
 
     this.player = {
@@ -258,18 +333,40 @@ export class FalseExitGame {
             portal: null
           }
         : null,
+      crumblingTiles: (def.crumblingTiles || []).map((t) => ({
+        ...t,
+        timer: 0,
+        solid: true,
+        collapsed: false,
+        collapseAnim: 0,
+        shakeX: 0
+      })),
+      hiddenGem: def.hiddenGem
+        ? {
+            ...def.hiddenGem,
+            collected: this.gemsFound.has(def.hiddenGem.id)
+          }
+        : null,
+      mirrorTriggeredSide: def.mirrorLineX ? 'left' : null,
+      mirrorFlash: 0,
+      snapUsed: false,
+      snappedSolidIdx: new Set(),
+      dynamicSolids: def.solids.map((s) => ({ ...s, snapped: false })),
       safetyWallLeft: false
     };
 
     this.particles = [];
     this.popTexts = [];
     this.confetti = [];
+    this.dustPuffs = [];
     this.input.jumpQueued = false;
     this.input.jumpBufferTimer = 0;
 
-    // If respawning on Level 7 after triggering the banner once, jump straight into banner finale!
-    if (index === 6 && isRespawn && this.bannerCheckpoint) {
-      this.state.safetyWallLeft = true;
+    // If respawning on a fake-banner level (L7 or L14) after triggering it once, jump right back in!
+    if (isRespawn && this.bannerCheckpoint && def.fakeCompleteBanner) {
+      if (!bannerCfg?.fullArena) {
+        this.state.safetyWallLeft = true;
+      }
       if (this.state.badgePlatform) {
         this.state.badgePlatform.x = this.state.badgePlatform.targetX;
         this.state.badgePlatform.y = this.state.badgePlatform.targetY;
@@ -350,24 +447,158 @@ export class FalseExitGame {
     if (p.won || p.dead) return;
     p.won = true;
     this.cleared[this.levelIndex] = true;
+    if (this.level.triggersFakeEnd) {
+      this.level16Unlocked = true;
+    }
+    this.saveProgress();
     this.sound.win();
-    this.spawnConfetti(p.x + p.w / 2, p.y, 40);
+    this.spawnConfetti(p.x + p.w / 2, p.y, 44);
+
+    if (this.level.triggersFakeEnd) {
+      // Show solemn fake "THE END" screen for 3 seconds, then SNAP it away to reveal Level 16!
+      this.mode = 'fake-end';
+      this.fakeEndTimer = 3.0;
+      this.cb.onStateChange?.(this.getUIState());
+      return;
+    }
+
     this.pendingNextLevel = this.levelIndex + 1;
     this.transitionDir = 1;
+  }
+
+  spawnAshDust(x, y, w, h, color = '#d9c49c') {
+    const count = Math.min(28, Math.max(8, Math.floor((w * h) / 260)));
+    for (let i = 0; i < count; i++) {
+      this.particles.push({
+        x: x + Math.random() * w,
+        y: y + Math.random() * h,
+        vx: 30 + Math.random() * 130,
+        vy: -25 - Math.random() * 80,
+        size: 3 + Math.random() * 5,
+        color,
+        life: 0.65 + Math.random() * 0.65,
+        maxLife: 1.3,
+        gravity: -18
+      });
+    }
+  }
+
+  /**
+   * "THE SNAP" easter egg:
+   * Crisp finger-snap sound, blinding white flash, then HALF of all spikes and
+   * HALF of eligible floor segments/platforms crumble into dust!
+   * The Level Devil catch: the floor you're standing on might be in the unlucky half!
+   */
+  triggerSnap() {
+    if (this.mode !== 'playing' || !this.state) return;
+    this.sound.snap();
+    this.snapFlash = 1.0;
+    this.shake = 14;
+    this.player.surprised = 0.7;
+
+    // 1. Dust HALF of all active spikes
+    const liveSpikes = this.state.spikes.filter((s) => s.active && !s.hiddenSafe);
+    const shuffledSpikes = [...liveSpikes].sort(() => Math.random() - 0.5);
+    const spikesToKill = Math.ceil(shuffledSpikes.length / 2);
+    for (let i = 0; i < spikesToKill; i++) {
+      const s = shuffledSpikes[i];
+      s.active = false;
+      this.spawnAshDust(s.x, s.y, s.w, s.h, this.level.palette.accent);
+    }
+
+    // 2. Dust HALF of modular/eligible platforms & floor blocks
+    // On single-slab levels, slice a 72px chunk directly beneath the player into the 50% lottery!
+    const p = this.player;
+    const pcx = p.x + p.w / 2;
+    let eligible = this.state.dynamicSolids.filter(
+      (s) =>
+        !s.snapped &&
+        (s.kind === 'snap-floor' || s.kind === 'snap-platform' || s.kind === 'platform')
+    );
+
+    if (eligible.length === 0) {
+      // Slice wide floor slabs into modular 72px chunks (leaving walls & door ledge intact)
+      const sliced = [];
+      for (const s of this.state.dynamicSolids) {
+        if (s.kind === 'solid' && s.w >= 180 && s.y >= 340) {
+          const chunkW = 72;
+          let cx = s.x;
+          while (cx < s.x + s.w) {
+            const w = Math.min(chunkW, s.x + s.w - cx);
+            const hasDoor = this.state.doors.some(
+              (d) => !d.hidden && d.x + d.w > cx && d.x < cx + w && Math.abs(d.y + d.h - s.y) < 12
+            );
+            sliced.push({
+              ...s,
+              x: cx,
+              w,
+              kind: hasDoor || w < 44 ? 'goal-solid' : 'snap-floor',
+              snapped: false
+            });
+            cx += w;
+          }
+        } else {
+          sliced.push(s);
+        }
+      }
+      this.state.dynamicSolids = sliced;
+      eligible = this.state.dynamicSolids.filter((s) => !s.snapped && s.kind === 'snap-floor');
+    }
+
+    // Shuffle and dust HALF of them — including possibly the one right under the player!
+    const shuffledSolids = [...eligible].sort(() => Math.random() - 0.5);
+    const solidsToKill = Math.ceil(shuffledSolids.length / 2);
+    let lostMyFloor = false;
+    for (let i = 0; i < solidsToKill; i++) {
+      const s = shuffledSolids[i];
+      s.snapped = true;
+      this.spawnAshDust(s.x, s.y, s.w, Math.min(s.h, 64), '#e8cf9b');
+      if (pcx >= s.x && pcx <= s.x + s.w && Math.abs(p.y + p.h - s.y) <= 10) {
+        lostMyFloor = true;
+      }
+    }
+
+    // Also dust half of crumbling tiles if present!
+    const liveTiles = this.state.crumblingTiles.filter((t) => t.solid);
+    if (liveTiles.length > 0) {
+      const shuffledTiles = [...liveTiles].sort(() => Math.random() - 0.5);
+      for (let i = 0; i < Math.ceil(shuffledTiles.length / 2); i++) {
+        const t = shuffledTiles[i];
+        t.solid = false;
+        t.collapsed = true;
+        t.collapseAnim = 0.05;
+        this.spawnAshDust(t.x, t.y, t.w, t.h, '#e8cf9b');
+        if (pcx >= t.x && pcx <= t.x + t.w && Math.abs(p.y + p.h - t.y) <= 10) {
+          lostMyFloor = true;
+        }
+      }
+    }
+
+    this.state.snapUsed = true;
+    this.pop(
+      WORLD_W / 2,
+      190,
+      lostMyFloor ? 'SNAP! ...UNLUCKY.' : 'SNAP!',
+      '#fff8e1',
+      1.15
+    );
   }
 
   triggerFakeBanner(fast = false) {
     const b = this.state.banner;
     if (!b || b.phase !== 'hidden') return;
+    const cfg = typeof this.level.fakeCompleteBanner === 'object' ? this.level.fakeCompleteBanner : null;
     this.bannerCheckpoint = true;
-    this.state.safetyWallLeft = true;
+    if (!cfg?.fullArena) {
+      this.state.safetyWallLeft = true;
+    }
 
     // Hide the door now that you "finished"
     for (const d of this.state.doors) {
       d.hidden = true;
     }
 
-    // Build individual drop-hazard letters covering the right deck [528..922]
+    // Build individual drop-hazard letters
     const chars = BANNER_TEXT.split('');
     const totalW = chars.length * 36;
     const startX = WORLD_W / 2 - totalW / 2 + 18;
@@ -387,13 +618,13 @@ export class FalseExitGame {
       vrot: 0
     }));
 
-    // Assign falling targets so EVERY letter has a dodgeable rhythm across [540..908]
-    const lanes = [556, 616, 676, 736, 796, 856, 902];
+    const lanes = cfg?.fullArena
+      ? [110, 210, 310, 410, 510, 610, 710, 810, 876]
+      : [556, 616, 676, 736, 796, 856, 902];
     const order = [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13];
     order.forEach((charIdx, i) => {
       const l = b.letters[charIdx];
       if (!l) return;
-      // Mix fair sweeping lanes with gentle nudges so it feels alive & dodgeable!
       l.targetX = lanes[(i * 2 + Math.floor(i / 4)) % lanes.length];
     });
     b.dropOrder = order;
@@ -414,10 +645,12 @@ export class FalseExitGame {
   }
 
   getActiveSolids() {
-    const solids = [...this.level.solids];
+    const solids = this.state.dynamicSolids
+      ? this.state.dynamicSolids.filter((s) => !s.snapped)
+      : [...this.level.solids];
 
-    // If Level 1 has a sliding pit, replace the last floor rect dynamically
-    if (this.state.slidingPit) {
+    // If Level 1 has a sliding pit, replace the last floor rect dynamically (unless snapped!)
+    if (this.state.slidingPit && !this.state.snapUsed) {
       solids.pop();
       const sp = this.state.slidingPit;
       if (sp.x > sp.floorStart) {
@@ -445,6 +678,13 @@ export class FalseExitGame {
     for (const g of this.state.fakeGaps) {
       if (g.solid) {
         solids.push({ x: g.x, y: g.y, w: g.w, h: g.h, kind: 'fake-gap', gapRef: g });
+      }
+    }
+
+    // Crumbling floor tiles (Levels 13 & 15)
+    for (const ct of this.state.crumblingTiles) {
+      if (ct.solid) {
+        solids.push({ x: ct.x, y: ct.y, w: ct.w, h: ct.h, kind: 'crumble-tile', tileRef: ct });
       }
     }
 
@@ -485,6 +725,22 @@ export class FalseExitGame {
 
     // Update particles & confetti even during transitions
     this.updateFX(dt);
+    if (this.snapFlash > 0) this.snapFlash = Math.max(0, this.snapFlash - dt * 2.2);
+
+    // Fake "THE END" screen after beating Level 15 -> waits 3.0s, then SNAPS into Level 16!
+    if (this.mode === 'fake-end') {
+      this.fakeEndTimer -= dt;
+      if (this.fakeEndTimer <= 0) {
+        this.sound.snap();
+        this.snapFlash = 1.0;
+        this.shake = 14;
+        this.loadLevel(15, false); // Index 15 = Level 16 ("THE SNAP")
+        this.mode = 'playing';
+        this.pop(WORLD_W / 2, 180, 'NOT THE END.', '#ffe082', 1.5);
+        this.cb.onStateChange?.(this.getUIState());
+      }
+      return;
+    }
 
     if (this.mode !== 'playing') {
       return;
@@ -517,6 +773,11 @@ export class FalseExitGame {
     this.levelTime += dt;
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 36);
     if (this.state.swapFlash > 0) this.state.swapFlash = Math.max(0, this.state.swapFlash - dt);
+    if (this.state.mirrorFlash > 0) this.state.mirrorFlash = Math.max(0, this.state.mirrorFlash - dt);
+    if (this.badgeTapTimer > 0) {
+      this.badgeTapTimer -= dt;
+      if (this.badgeTapTimer <= 0) this.badgeTapCount = 0;
+    }
 
     const p = this.player;
 
@@ -688,6 +949,9 @@ export class FalseExitGame {
 
     // Update other level traps & interactions
     this.updateFakeGapsCollapse(dt);
+    this.updateCrumblingTiles(dt);
+    this.updateMirrorLine();
+    this.updateHiddenGem();
     this.updateSwapCoins();
     this.updateStillnessTrap(dt);
     this.updateLoneSpike(dt);
@@ -776,6 +1040,85 @@ export class FalseExitGame {
     for (const g of this.state.fakeGaps) {
       if (g.collapsed && g.collapseAnim < 1) {
         g.collapseAnim = Math.min(1, g.collapseAnim + dt * 3.5);
+      }
+    }
+  }
+
+  updateCrumblingTiles(dt) {
+    const p = this.player;
+    const standingStill = Math.abs(p.vx) < 26;
+    for (const ct of this.state.crumblingTiles) {
+      if (ct.collapsed) {
+        ct.collapseAnim = Math.min(1, ct.collapseAnim + dt * 3.2);
+        continue;
+      }
+      if (!ct.solid) continue;
+      const onTile =
+        p.onGround &&
+        p.gravDir === 1 &&
+        Math.abs(p.y + p.h - ct.y) <= 3 &&
+        p.x + p.w > ct.x + 2 &&
+        p.x < ct.x + ct.w - 2;
+      if (onTile) {
+        const rate = standingStill ? 1 / ct.standLimit : 1 / ct.walkLimit;
+        ct.timer += dt * rate;
+        ct.shakeX = Math.sin(this.time * 65 + ct.x) * Math.min(3.5, ct.timer * 3.5);
+        if (ct.timer >= 1) {
+          ct.solid = false;
+          ct.collapsed = true;
+          ct.collapseAnim = 0.02;
+          ct.shakeX = 0;
+          this.sound.crumble();
+          this.spawnDust(ct.x + ct.w / 2, ct.y + 8, 8, this.level.palette.fg, 95);
+        }
+      } else {
+        ct.shakeX = 0;
+        ct.timer = Math.max(0, ct.timer - dt * 0.4);
+      }
+    }
+  }
+
+  updateMirrorLine() {
+    const mx = this.level.mirrorLineX;
+    if (!mx) return;
+    const pcx = this.player.x + this.player.w / 2;
+    const side = pcx >= mx ? 'right' : 'left';
+    if (side !== this.state.mirrorTriggeredSide) {
+      this.state.mirrorTriggeredSide = side;
+      this.state.controlsSwapped = side === 'right';
+      this.state.swapFlash = 0.9;
+      this.state.mirrorFlash = 0.5;
+      this.sound.mirror();
+      this.player.surprised = 0.35;
+      this.pop(
+        mx,
+        this.player.y - 20,
+        side === 'right' ? '⇄ MIRRORED!' : '⇄ NORMAL',
+        '#fff4dc',
+        0.85
+      );
+      this.cb.onStateChange?.(this.getUIState());
+    }
+  }
+
+  updateHiddenGem() {
+    const gem = this.state.hiddenGem;
+    if (!gem || gem.collected) return;
+    const p = this.player;
+    const dx = p.x + p.w / 2 - gem.x;
+    const dy = p.y + p.h / 2 - gem.y;
+    if (dx * dx + dy * dy <= 24 * 24) {
+      gem.collected = true;
+      this.gemsFound.add(gem.id);
+      this.saveProgress();
+      this.sound.gem();
+      this.spawnDust(gem.x, gem.y, 14, gem.color, 150);
+      const count = this.gemsFound.size;
+      this.pop(gem.x, gem.y - 22, `♦ ${count}/6`, gem.color, 1.0);
+      this.cb.onStateChange?.(this.getUIState());
+      if (count >= 6) {
+        // Collecting all 6 tiny gems triggers THE SNAP easter egg!
+        this.triggerSnap();
       }
     }
   }
@@ -1224,6 +1567,42 @@ export class FalseExitGame {
         if (this.aabb(p.x, p.y, p.w, p.h, d.x + 4, d.y + 6, d.w - 8, d.h - 6)) {
           this.triggerFakeBanner(false);
         }
+      } else if (d.mode === 'mimic-lunge') {
+        if (!d.mimicState) d.mimicState = 'idle';
+        if (d.mimicState === 'idle' && Math.abs(pcx - dcx) < d.triggerDist) {
+          d.mimicState = 'telegraph';
+          d.mimicTimer = 0.28;
+          this.sound.wake();
+          this.pop(dcx, d.y - 18, 'GRRR!', '#ff6b6b', 0.65);
+        } else if (d.mimicState === 'telegraph') {
+          d.mimicTimer -= dt;
+          if (d.mimicTimer <= 0) {
+            d.mimicState = 'lunge';
+            d.vx = -370;
+            this.shake = 5;
+          }
+        } else if (d.mimicState === 'lunge') {
+          d.x += d.vx * dt;
+          d.legsPhase += dt * 26;
+          if (this.aabb(p.x + 4, p.y + 4, p.w - 8, p.h - 8, d.x - 10, d.y + 6, d.w + 10, d.h - 6)) {
+            this.killPlayer('MIMIC!');
+            return;
+          }
+          if (d.x <= d.stopX) {
+            d.x = d.stopX;
+            d.vx = 0;
+            d.mimicState = 'exhausted';
+            this.sound.thud();
+            this.shake = 6;
+            this.spawnDust(d.x, d.y + d.h, 10, this.level.palette.accent, 110);
+            this.pop(d.x + d.w / 2, d.y - 16, 'whew... okay go.', '#ffe082', 1.2);
+          }
+        } else if (d.mimicState === 'exhausted') {
+          if (this.aabb(p.x, p.y, p.w, p.h, d.x + 4, d.y + 6, d.w - 8, d.h - 6)) {
+            this.completeLevel();
+            return;
+          }
+        }
       }
     }
   }
@@ -1232,6 +1611,10 @@ export class FalseExitGame {
     const b = this.state.banner;
     if (!b || b.phase === 'hidden') return;
     const p = this.player;
+    const cfg = typeof this.level.fakeCompleteBanner === 'object' ? this.level.fakeCompleteBanner : null;
+    const floorY = cfg?.floorY ?? 388;
+    const minX = cfg?.minX ?? 544;
+    const maxX = cfg?.maxX ?? 902;
 
     if (b.phase === 'celebrate') {
       b.timer -= dt;
@@ -1263,7 +1646,7 @@ export class FalseExitGame {
           l.warnTimer = 0.30;
           // Nudge every 3rd letter slightly toward the player so dodging feels exhilarating!
           if (b.dropIndex % 3 === 0) {
-            l.targetX = Math.max(544, Math.min(902, p.x + p.w / 2));
+            l.targetX = Math.max(minX, Math.min(maxX, p.x + p.w / 2));
           }
           l.x = l.targetX;
           this.sound.letterDrop();
@@ -1301,22 +1684,23 @@ export class FalseExitGame {
             this.killPlayer(`"${l.ch}"!`);
             return;
           }
-          if (l.y + l.h / 2 >= 388) {
-            l.y = 388 - l.h / 2;
+          if (l.y + l.h / 2 >= floorY) {
+            l.y = floorY - l.h / 2;
             l.state = 'landed';
             this.shake = Math.max(this.shake, 4.5);
             this.sound.thud();
-            this.spawnDust(l.x, 388, 7, this.level.palette.accent, 95);
+            this.spawnDust(l.x, floorY, 7, this.level.palette.accent, 95);
           }
         }
       }
 
       if (b.dropIndex >= b.dropOrder.length && activeCount === 0) {
         b.phase = 'done';
-        b.portal = { x: 700, y: 318, w: 46, h: 70 };
+        const px = cfg?.portalX ?? 700;
+        b.portal = { x: px, y: floorY - 70, w: 46, h: 70 };
         this.sound.win();
-        this.spawnConfetti(723, 336, 48);
-        this.pop(723, 294, 'OKAY FOR REAL.', '#ffe082', 1.4);
+        this.spawnConfetti(px + 23, floorY - 52, 48);
+        this.pop(px + 23, floorY - 94, 'OKAY FOR REAL.', '#ffe082', 1.4);
       }
       return;
     }

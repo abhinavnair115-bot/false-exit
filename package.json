@@ -1,8 +1,8 @@
 {
   "name": "false-exit",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "A 7-level Level Devil–style troll precision platformer packaged with Capacitor for Android APK downloads.",
+  "description": "A 15-level + secret bonus level Level Devil–style troll precision platformer packaged with Capacitor for Android APK downloads.",
   "type": "module",
   "scripts": {
     "dev": "vite",
